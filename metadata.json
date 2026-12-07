@@ -1,0 +1,8 @@
+{
+  "name": "Trực Thăng Giải Cứu Đồng Đội",
+  "description": "Trò chơi giải cứu đồng đội kết hợp quay tên học sinh ngẫu nhiên và trả lời câu hỏi trắc nghiệm trên lớp học.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
