@@ -6,10 +6,15 @@ import {
   HelpCircle,
   Home,
   MapPin,
+  Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { sfxRotorPulse } from '../audio/soundEngine';
+import {
+  setHeliAudioMode,
+  startHeliAudio,
+  stopHeliAudio,
+} from '../audio/soundEngine';
 import {
   drawBiomeBackground,
   drawEmotionBubble,
@@ -26,6 +31,7 @@ import type {
   GamePhase,
   QuizQuestion,
   QuizSet,
+  StudentScoreRecord,
 } from '../types/game';
 import NameRollOverlay from './NameRollOverlay';
 import QuizOverlay from './QuizOverlay';
@@ -62,9 +68,21 @@ interface MutableEngineState {
   rescuedCount: number;
   correctCount: number;
   missedCount: number;
+  totalStars: number;
+  studentScores: Record<string, StudentScoreRecord>;
   allStudents: string[];
   availableStudents: string[];
   currentStudent: string;
+}
+
+function sortLeaderboard(
+  scores: Record<string, StudentScoreRecord>,
+): StudentScoreRecord[] {
+  return Object.values(scores).sort((a, b) => {
+    if (b.stars !== a.stars) return b.stars - a.stars;
+    if (b.correct !== a.correct) return b.correct - a.correct;
+    return a.name.localeCompare(b.name, 'vi');
+  });
 }
 
 export default function GameScreen({
@@ -87,6 +105,8 @@ export default function GameScreen({
   const [rescuedCount, setRescuedCount] = useState<number>(0);
   const [correctCount, setCorrectCount] = useState<number>(0);
   const [missedCount, setMissedCount] = useState<number>(0);
+  const [totalStars, setTotalStars] = useState<number>(0);
+  const [leaderboard, setLeaderboard] = useState<StudentScoreRecord[]>([]);
   const [currentStudent, setCurrentStudent] = useState<string>('');
   const [availableSnapshot, setAvailableSnapshot] = useState<string[]>(
     classSet.students,
@@ -105,8 +125,18 @@ export default function GameScreen({
     setRescuedCount(eng.rescuedCount);
     setCorrectCount(eng.correctCount);
     setMissedCount(eng.missedCount);
+    setTotalStars(eng.totalStars);
+    setLeaderboard(sortLeaderboard(eng.studentScores));
     setCurrentStudent(eng.currentStudent);
     setAvailableSnapshot([...eng.availableStudents]);
+
+    if (eng.phase === 'GAME_OVER') {
+      stopHeliAudio();
+    } else if (eng.phase === 'FLY_IN' || eng.phase === 'FLY_OUT') {
+      setHeliAudioMode('fly');
+    } else {
+      setHeliAudioMode('hover');
+    }
   }, []);
 
   const setupNextSoldierInScene = useCallback(
@@ -173,6 +203,8 @@ export default function GameScreen({
       rescuedCount: 0,
       correctCount: 0,
       missedCount: 0,
+      totalStars: 0,
+      studentScores: {},
       allStudents: students,
       availableStudents: [...students],
       currentStudent: '',
@@ -180,13 +212,17 @@ export default function GameScreen({
 
     engineRef.current = initialEngine;
     setQuestionsSnapshot(qQueue);
+    startHeliAudio('fly');
     setupNewScene(initialEngine, true);
     setMissionRunId((id) => id + 1);
   }, [classSet.students, quizSet.questions, setupNewScene]);
 
-  // Initialize mission on mount or play-again
+  // Initialize mission on mount & clean up helicopter audio on unmount
   useEffect(() => {
     initMission();
+    return () => {
+      stopHeliAudio();
+    };
   }, [initMission]);
 
   // Main Canvas Resize + Game Loop
@@ -241,7 +277,6 @@ export default function GameScreen({
         eng.heliTimer = 0;
         if (eng.phase === 'FLY_IN' || eng.phase === 'FLY_OUT') {
           eng.heliFrame = eng.heliFrame === 2 ? 1 : 2;
-          if (Math.random() < 0.35) sfxRotorPulse();
         } else {
           eng.heliFrame = 3;
         }
@@ -256,6 +291,7 @@ export default function GameScreen({
           eng.heliX = targetX;
           eng.phase = 'HOVER_WAIT';
           eng.phaseTimer = 0;
+          setHeliAudioMode('hover');
         }
       } else if (eng.phase === 'HOVER_WAIT') {
         eng.heliY = H * 0.24 + Math.sin(performance.now() * 0.005) * 5;
@@ -416,9 +452,23 @@ export default function GameScreen({
   }, []);
 
   const handleQuizOutcome = useCallback(
-    (ok: boolean) => {
+    (ok: boolean, earnedStars: number) => {
       const eng = engineRef.current;
       if (!eng) return;
+
+      const sName = eng.currentStudent || 'Chiến sĩ';
+      const prevRecord = eng.studentScores[sName] ?? {
+        name: sName,
+        stars: 0,
+        correct: 0,
+        answered: 0,
+      };
+      eng.studentScores[sName] = {
+        name: sName,
+        stars: prevRecord.stars + (ok ? earnedStars : 0),
+        correct: prevRecord.correct + (ok ? 1 : 0),
+        answered: prevRecord.answered + 1,
+      };
 
       if (ok) {
         eng.phase = 'RESCUE_SUCCESS';
@@ -426,6 +476,7 @@ export default function GameScreen({
         eng.soldierClimbProgress = 0;
         eng.rescuedCount++;
         eng.correctCount++;
+        eng.totalStars += earnedStars;
         eng.currentQIdx++;
         eng.emotionType = 'happy';
       } else {
@@ -481,6 +532,13 @@ export default function GameScreen({
             <Award className="w-4 h-4 text-yellow-400 shrink-0" />
             <span>
               Đã cứu: <span className="text-yellow-300">{rescuedCount}</span>
+            </span>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-xl bg-black/65 border border-amber-400/60 backdrop-blur-sm text-xs sm:text-sm font-bold flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+            <Star className="w-4 h-4 text-yellow-300 fill-yellow-300 shrink-0" />
+            <span>
+              Sao: <span className="text-yellow-300">{totalStars}</span>
             </span>
           </div>
 
@@ -547,6 +605,8 @@ export default function GameScreen({
           correctCount={correctCount}
           totalQuestions={totalQuestions}
           missedCount={missedCount}
+          totalStars={totalStars}
+          leaderboard={leaderboard}
           onPlayAgain={initMission}
           onReturnHome={onReturnHome}
         />

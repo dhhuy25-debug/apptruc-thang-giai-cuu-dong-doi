@@ -55,16 +55,9 @@ export interface FeedbackBannerState {
   message: string;
 }
 
-export interface GameHudState {
-  phase: GamePhase;
-  biomeName: string;
-  questionIndex: number;
-  totalQuestions: number;
-  rescuedCount: number;
-  correctCount: number;
-  missedCount: number;
-  currentStudent: string;
-  currentQuestion: QuizQuestion | null;
-  remainingPoolCount: number;
-  totalStudentsCount: number;
+export interface StudentScoreRecord {
+  name: string;
+  stars: number;
+  correct: number;
+  answered: number;
 }
